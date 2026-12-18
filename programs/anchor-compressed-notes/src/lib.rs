@@ -9,7 +9,7 @@ use spl_account_compression::{
     program::SplAccountCompression,
     wrap_application_data_v1, Noop,
 };
-declare_id!("TCxHVHUGREfiguKx9SuJsH9Dw6WQpFsRrEfHoXnNopT");
+declare_id!("FpVvxUr43jDkTUhrnF2hcgs58Fgj7Rqrs39aSRJ7kw39");
 
 #[program]
 pub mod anchor_compressed_notes {
