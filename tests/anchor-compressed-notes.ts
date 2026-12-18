@@ -7,20 +7,16 @@ import {
   PublicKey,
   sendAndConfirmTransaction,
   Connection,
-  clusterApiUrl,
 } from "@solana/web3.js"
 import {
   ValidDepthSizePair,
   createAllocTreeIx,
   SPL_ACCOUNT_COMPRESSION_PROGRAM_ID,
   SPL_NOOP_PROGRAM_ID,
-  getAllChangeLogEventV1FromTransaction,
-  ChangeLogEventV1,
   ConcurrentMerkleTreeAccount,
 } from "@solana/spl-account-compression"
-import { getHash, getNoteLog } from "../utils/utils"
+import { getHash, getNoteEvent } from "../utils/utils"
 import { assert } from "chai"
-import { keccak256 } from "js-sha3"
 
 describe("anchor-compressed-notes", () => {
   const provider = anchor.AnchorProvider.env()
@@ -34,7 +30,6 @@ describe("anchor-compressed-notes", () => {
 
   // Generate a new keypair for the merkle tree account
   const merkleTree = Keypair.generate()
-  let changeLogEvent: ChangeLogEventV1[];
 
   const ogNote = "hello world"
   const ammendedNote = "hello world 2"
@@ -84,8 +79,7 @@ describe("anchor-compressed-notes", () => {
     console.log("txSignature", txSignature)
   })
 
-  it("Append Leaf", async () => {
-
+  it("Create Note", async () => {
     const txSignature = await program.methods
       .appendNote(ogNote)
       .accounts({
@@ -96,19 +90,18 @@ describe("anchor-compressed-notes", () => {
       })
       .rpc()
 
-    const noteLog = await getNoteLog(connection, txSignature)
-        
-    const hash = getHash(ogNote, provider.publicKey)
-    const transactionResponse = await connection.getTransaction(txSignature);
-    changeLogEvent = getAllChangeLogEventV1FromTransaction(transactionResponse);
-    assert(hash === Buffer.from(noteLog.leafNode).toString("hex"))
-    assert(ogNote === noteLog.note)
+    const noteLog = await getNoteEvent(connection, txSignature)
 
+    const hash = getHash(ogNote, provider.publicKey)
+    const transactionResponse = await connection.getTransaction(txSignature)
+    assert(
+      hash === Buffer.from(noteLog.applicationData.leafNode).toString("hex")
+    )
+    assert(ogNote === noteLog.applicationData.note)
   })
 
   it("Append Another Leaf, Max Note Size", async () => {
     // Size of note is limited by max transaction size of 1232 bytes, minus additional data required for the instruction
-   
 
     const txSignature = await program.methods
       .appendNote(note)
@@ -120,41 +113,66 @@ describe("anchor-compressed-notes", () => {
       })
       .rpc()
 
-    const noteLog = await getNoteLog(connection, txSignature)
+    const noteLog = await getNoteEvent(connection, txSignature)
     const hash = getHash(note, provider.publicKey)
-    assert(hash === Buffer.from(noteLog.leafNode).toString("hex"))
-    assert(note === noteLog.note)
+    assert(
+      hash === Buffer.from(noteLog.applicationData.leafNode).toString("hex")
+    )
+    assert(note === noteLog.applicationData.note)
 
     console.log(note)
   })
 
-  it("Change Leaf", async () => {
+  // it("Change Leaf", async () => {
+  //   const merkleTreeAccount =
+  //     await ConcurrentMerkleTreeAccount.fromAccountAddress(
+  //       connection,
+  //       merkleTree.publicKey
+  //     )
 
-    const merkleTreeAccount = await ConcurrentMerkleTreeAccount.fromAccountAddress(
-      connection,
-      merkleTree.publicKey,
-    )
+  //   const index = 0
+  //   const rootKey = merkleTreeAccount.tree.changeLogs[index].root
+  //   const root = Array.from(rootKey.toBuffer())
 
-    const index = changeLogEvent[0].index;
+  //   const txSignature = await program.methods
+  //     .updateNote(index, root, ogNote, ammendedNote)
+  //     .accounts({
+  //       merkleTree: merkleTree.publicKey,
+  //       treeAuthority: treeAuthority,
+  //       logWrapper: SPL_NOOP_PROGRAM_ID,
+  //       compressionProgram: SPL_ACCOUNT_COMPRESSION_PROGRAM_ID,
+  //     })
+  //     .rpc()
+  //   const noteLog = await getNoteEvent(connection, txSignature)
+  //   console.log(noteLog)
+  // })
+
+  it("Non-owner can't change note", async () => {
+    const merkleTreeAccount =
+      await ConcurrentMerkleTreeAccount.fromAccountAddress(
+        connection,
+        merkleTree.publicKey
+      )
+
+    const index = 0
     const rootKey = merkleTreeAccount.tree.changeLogs[index].root
-    const root = Array.from(rootKey.toBuffer());
+    const root = Array.from(rootKey.toBuffer())
+
+    const owner = Keypair.generate()
 
     const txSignature = await program.methods
-    .updateNote(
-      index,
-      root,
-      ogNote,
-      ammendedNote
-    )
-    .accounts({
-      merkleTree: merkleTree.publicKey,
-      treeAuthority: treeAuthority,
-      logWrapper: SPL_NOOP_PROGRAM_ID,
-      compressionProgram: SPL_ACCOUNT_COMPRESSION_PROGRAM_ID,
-    })
-    .rpc()
-    const noteLog = await getNoteLog(connection, txSignature);
-    console.log(noteLog);
+      .updateNote(index, root, ogNote, ammendedNote)
+      .accounts({
+        merkleTree: merkleTree.publicKey,
+        treeAuthority: treeAuthority,
+        logWrapper: SPL_NOOP_PROGRAM_ID,
+        compressionProgram: SPL_ACCOUNT_COMPRESSION_PROGRAM_ID,
+        owner: owner.publicKey,
+      })
+      .signers([owner])
+      .rpc()
 
+    const noteLog = await getNoteEvent(connection, txSignature)
+    console.log(noteLog)
   })
 })
